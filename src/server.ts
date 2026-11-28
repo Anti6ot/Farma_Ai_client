@@ -5,6 +5,7 @@ import { aiAnalyzer } from './ai/analyzer';
 import { ollamaClient } from './ai/ollama-client';
 import { MarketData, buildMonitorPrompt } from './ai/prompts';
 import PQueue from 'p-queue';
+import * as os from 'os';
 
 const aiQueue = new PQueue({ concurrency: 2 });
 const app = express();
@@ -51,6 +52,16 @@ if (AI_API_TOKEN) {
     }
     next();
   });
+}
+
+// 🔒 Безопасность: если слушаем НЕ только localhost и токен не задан — громкое предупреждение
+const isLoopbackOnly = HOST === '127.0.0.1' || HOST === 'localhost' || HOST === '::1';
+if (!isLoopbackOnly && !AI_API_TOKEN) {
+  console.warn('');
+  console.warn('⚠️  ВАЖНО: сервис слушает на ' + HOST + ' (доступен из сети), но AI_API_TOKEN не задан!');
+  console.warn('    Любой в этой сети сможет использовать ваш AI без авторизации.');
+  console.warn('    Задайте AI_API_TOKEN в .env (случайная строка 32+ символов).');
+  console.warn('');
 }
 
 // Логирование запросов + замер времени
@@ -293,11 +304,30 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 
 // Запуск сервера
 const PORT = config.PORT;
+
+function listNetworkAddresses(): string[] {
+  const result: string[] = [];
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        result.push(`http://${net.address}:${PORT}  (${name})`);
+      }
+    }
+  }
+  return result;
+}
+
 app.listen(PORT, HOST, () => {
   console.log(`\n🤖 Farma AI Client запущен на ${HOST}:${PORT}`);
   console.log(`🧠 Модель: ${config.OLLAMA_MODEL}`);
   console.log(`🔗 Ollama: ${config.OLLAMA_ENDPOINT}`);
-  console.log(`📡 Endpoints:`);
+  console.log(`🔐 AI_API_TOKEN: ${AI_API_TOKEN ? 'задан ✅' : 'НЕ задан ⚠️'}`);
+  console.log(`\n🌐 Доступные адреса (для Tailscale — используй 100.x.x.x):`);
+  const addrs = listNetworkAddresses();
+  if (addrs.length === 0) console.log(`   (внешних интерфейсов не найдено)`);
+  for (const a of addrs) console.log(`   ${a}`);
+  console.log(`\n📡 Endpoints:`);
   console.log(`   GET  /health          - Проверка статуса`);
   console.log(`   GET  /models          - Список моделей Ollama`);
   console.log(`   GET  /metrics         - Статистика работы`);

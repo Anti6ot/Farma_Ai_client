@@ -9,7 +9,8 @@
 - **Node.js 18+** (рекомендуется 20/22). Проверка: `node -v`.
 - [Ollama](https://ollama.com) — установлен и запущен.
 - PM2 (опционально, для автозапуска): `npm i -g pm2`.
-- `cloudflared` (опционально, для доступа бота к вашему ПК): https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+- `cloudflared` (опционально, если используете Cloudflare): https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+- [Tailscale](https://tailscale.com/download) (рекомендуется — надёжнее Cloudflare).
 
 ---
 
@@ -105,33 +106,67 @@ cloudflared tunnel run farma-ai
 
 ---
 
-## 7. Подключить в Telegram-боте
+## 7. Подключение через Tailscale (рекомендуется)
+
+Tailscale надёжнее Cloudflare: провайдеры режут WireGuard реже. При этом сервис слушает ТОЛЬКО Tailscale-интерфейс — не интернет и не локальную сеть.
+
+1. Установите и включите Tailscale:
+   ```bash
+   tailscale up
+   tailscale ip -4          # → ваш IP, например 100.101.23.45
+   ```
+2. В `.env` задайте привязку только к Tailscale и токен:
+   ```bash
+   HOST=100.101.23.45
+   AI_API_TOKEN=случайная_строка_32_символа
+   ```
+   Токен можно сгенерировать: `openssl rand -hex 32`.
+3. Перезапустите сервис:
+   ```bash
+   pm2 restart farma-ai
+   ```
+4. Проверьте с VPS (где работает бот):
+   ```bash
+   curl http://100.101.23.45:3001/health
+   ```
+
+> 🔒 Безопасность сервера оператора: бот делает ИСХОДЯЩЕЕ подключение к вашему ПК, вы к VPS не подключаетесь. Ваш сервис привязан только к Tailscale-интерфейсу, а `/api/*` закрыты токеном.
+
+---
+
+## 8. Подключить в Telegram-боте
 
 В чате с торговым ботом:
 
 ```
 /aimode local
-/setai https://random-name.trycloudflare.com
 ```
 
-Если в `.env` задали `AI_API_TOKEN`, передайте его тоже:
+Затем, в зависимости от способа доступа:
 
+**Cloudflare:**
 ```
-/setai https://random-name.trycloudflare.com ваш_токен
+/setai https://ваш-домен [токен]
+```
+
+**Tailscale:**
+```
+/setai http://100.101.23.45:3001 ваш_токен
 ```
 
 Бот проверит `GET /health` и, если всё ок, начнёт присылать запросы на ваш сервис.
 
 ---
 
-## 8. Частые ошибки
+## 9. Частые ошибки
 
 | Симптом | Причина / решение |
 |---|---|
 | `ollama: disconnected` | Ollama не запущен, либо `OLLAMA_ENDPOINT` неверный. Проверьте `curl http://localhost:11434/api/tags` |
 | Модель не отвечает | `OLLAMA_MODEL` не совпадает с тем, что в `ollama list` |
 | `/api/*` возвращает 401 | Задан `AI_API_TOKEN`, но бот шлёт без `Authorization: Bearer ...`. Передайте токен в `/setai` |
-| Бот не может подключиться | Проверьте, что Cloudflare Tunnel запущен и отдаёт `https://...`, а не `http://` |
+| Бот не может подключиться (Cloudflare) | Проверьте, что Cloudflare Tunnel запущен и отдаёт `https://...`, а не `http://` |
+| Бот не может подключиться (Tailscale) | Проверьте с VPS `curl http://<tailscale-ip>:3001/health` и что в `.env` задан `HOST=<tailscale-ip>` |
 | `Endpoint not found: GET /api/tags` | Перепутан порт: `/api/tags` — это Ollama (`11434`), а не этот сервис (`3001`) |
 
 ---
